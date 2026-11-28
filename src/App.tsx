@@ -152,8 +152,8 @@ export default function App() {
       ctx.fillText(clean, size / 2, y, size - 48);
     };
 
-    drawMemeText(topText, 34, "top");
-    drawMemeText(bottomText, size - 34, "bottom");
+    drawMemeText(topText, 48, "top");
+    drawMemeText(bottomText, size - 48, "bottom");
     ctx.restore();
 
     if (whiteBorder) {
