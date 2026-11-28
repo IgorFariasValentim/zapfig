@@ -6,6 +6,7 @@ import {
   ImagePlus,
   Mic,
   Music,
+  Sparkles,
   Square,
   Sticker,
   Video,
@@ -14,6 +15,66 @@ import {
 import { ZAPFIG_CONFIG } from "./config";
 
 type ShapeMode = "rounded" | "circle" | "square";
+
+interface StickerTemplate {
+  id: string;
+  label: string;
+  topText: string;
+  bottomText: string;
+  shape: ShapeMode;
+  colors: [string, string];
+}
+
+const STICKER_TEMPLATES: StickerTemplate[] = [
+  {
+    id: "pix",
+    label: "Pix Caiu",
+    topText: "QUANDO O PIX",
+    bottomText: "PINGA NA CONTA",
+    shape: "rounded",
+    colors: ["#128c7e", "#075e54"],
+  },
+  {
+    id: "bomdia",
+    label: "Bom Dia Grupo",
+    topText: "BOM DIA",
+    bottomText: "SÓ PROS DE VERDADE",
+    shape: "circle",
+    colors: ["#f59e0b", "#b45309"],
+  },
+  {
+    id: "sextou",
+    label: "Sextou",
+    topText: "SEXTOU",
+    bottomText: "NINGUÉM ME SEGURA",
+    shape: "rounded",
+    colors: ["#7c3aed", "#4c1d95"],
+  },
+  {
+    id: "normal",
+    label: "Não Tankei",
+    topText: "EU TENTANDO",
+    bottomText: "SER NORMAL HOJE",
+    shape: "rounded",
+    colors: ["#e11d48", "#881337"],
+  },
+  {
+    id: "cade",
+    label: "Cadê o Pix?",
+    topText: "CADÊ O PIX",
+    bottomText: "QUE TU PROMETEU?",
+    shape: "square",
+    colors: ["#0284c7", "#0c4a6e"],
+  },
+  {
+    id: "lascou",
+    label: "Deu Ruim",
+    topText: "OLHA A CARA",
+    bottomText: "DE QUEM SE LASCOU",
+    shape: "rounded",
+    colors: ["#dc2626", "#7f1d1d"],
+  },
+];
 
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -26,6 +87,8 @@ export default function App() {
   const [bottomText, setBottomText] = useState("PINGA NA CONTA");
   const [shape, setShape] = useState<ShapeMode>("rounded");
   const [whiteBorder, setWhiteBorder] = useState(true);
+  const [activeTemplateId, setActiveTemplateId] = useState<string>("pix");
+  const [bgColors, setBgColors] = useState<[string, string]>(["#128c7e", "#075e54"]);
 
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
@@ -66,8 +129,8 @@ export default function App() {
       ctx.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
     } else {
       const grad = ctx.createLinearGradient(0, 0, size, size);
-      grad.addColorStop(0, "#128c7e");
-      grad.addColorStop(1, "#075e54");
+      grad.addColorStop(0, bgColors[0]);
+      grad.addColorStop(1, bgColors[1]);
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, size, size);
     }
@@ -125,7 +188,7 @@ export default function App() {
 
   useEffect(() => {
     drawSticker();
-  }, [topText, bottomText, shape, whiteBorder]);
+  }, [topText, bottomText, shape, whiteBorder, bgColors]);
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -280,6 +343,33 @@ export default function App() {
           100% grátis e direto no navegador — suas fotos e áudios não saem do seu celular.
           {createdCount > 0 && ` • ${createdCount} figurinha(s) criada(s) hoje`}
         </p>
+      </section>
+
+      <section className="panel" style={{ marginBottom: 18, padding: "14px 18px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
+          <Sparkles size={15} color="#34eb77" />
+          <span style={{ fontSize: 12, fontWeight: 700, color: "var(--muted)", textTransform: "uppercase" }}>
+            Templates Rápidos (1 clique)
+          </span>
+        </div>
+        <div className="pill-group">
+          {STICKER_TEMPLATES.map((tpl) => (
+            <button
+              key={tpl.id}
+              type="button"
+              className={`pill ${activeTemplateId === tpl.id ? "active" : ""}`}
+              onClick={() => {
+                setActiveTemplateId(tpl.id);
+                setTopText(tpl.topText);
+                setBottomText(tpl.bottomText);
+                setShape(tpl.shape);
+                setBgColors(tpl.colors);
+              }}
+            >
+              {tpl.label}
+            </button>
+          ))}
+        </div>
       </section>
 
       <main className="studio-grid">
