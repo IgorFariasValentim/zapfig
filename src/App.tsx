@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { FFmpeg } from "@ffmpeg/ffmpeg";
+import { fetchFile, toBlobURL } from "@ffmpeg/util";
 import {
   Coffee,
   Download,
@@ -79,6 +81,7 @@ const STICKER_TEMPLATES: StickerTemplate[] = [
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const loadedImageRef = useRef<HTMLImageElement | null>(null);
+  const ffmpegRef = useRef<FFmpeg | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<BlobPart[]>([]);
 
@@ -256,84 +259,76 @@ export default function App() {
 
   const exportAudioStickerVideo = async () => {
     const canvas = canvasRef.current;
-    if (!canvas || !audioUrl) return;
+    if (!canvas || !audioBlob) return;
     setIsExportingVideo(true);
-    setStatusMsg("Gerando vídeo com áudio no seu navegador...");
 
-    let frameTimer: number | undefined;
     try {
-      const audioEl = new Audio(audioUrl);
-      await audioEl.play();
-      audioEl.pause();
-      audioEl.currentTime = 0;
+      if (!ffmpegRef.current) {
+        ffmpegRef.current = new FFmpeg();
+      }
+      const ffmpeg = ffmpegRef.current;
 
-      const audioCtx = new AudioContext();
-      const source = audioCtx.createMediaElementSource(audioEl);
-      const dest = audioCtx.createMediaStreamDestination();
-      source.connect(dest);
-      source.connect(audioCtx.destination);
+      if (!ffmpeg.loaded) {
+        setStatusMsg("Carregando motor MP4 (só na 1ª vez, ~25 MB)...");
+        const baseURL = "https://unpkg.com/@ffmpeg/core@0.12.6/dist/esm";
+        await ffmpeg.load({
+          coreURL: await toBlobURL(`${baseURL}/ffmpeg-core.js`, "text/javascript"),
+          wasmURL: await toBlobURL(`${baseURL}/ffmpeg-core.wasm`, "application/wasm"),
+        });
+      }
 
-      // Redraw continuously at 15fps so captureStream emits real video frames (not 1-frame empty MP4)
-      frameTimer = window.setInterval(() => {
-        drawSticker();
-      }, 66);
+      setStatusMsg("Convertendo para MP4 padrão WhatsApp (H.264 + AAC)...");
 
-      const canvasStream = canvas.captureStream(15);
-      const combined = new MediaStream([
-        ...canvasStream.getVideoTracks(),
-        ...dest.stream.getAudioTracks(),
+      const pngBlob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob((b) => resolve(b), "image/png")
+      );
+      if (!pngBlob) throw new Error("Falha ao capturar imagem do canvas");
+
+      const audioExt = audioBlob.type.includes("mp3") || audioBlob.type.includes("mpeg")
+        ? "mp3"
+        : audioBlob.type.includes("ogg")
+          ? "ogg"
+          : audioBlob.type.includes("wav")
+            ? "wav"
+            : "webm";
+      const audioFilename = `input.${audioExt}`;
+
+      await ffmpeg.writeFile("sticker.png", await fetchFile(pngBlob));
+      await ffmpeg.writeFile(audioFilename, await fetchFile(audioBlob));
+
+      await ffmpeg.exec([
+        "-loop", "1",
+        "-i", "sticker.png",
+        "-i", audioFilename,
+        "-c:v", "libx264",
+        "-tune", "stillimage",
+        "-pix_fmt", "yuv420p",
+        "-vf", "scale=512:512",
+        "-c:a", "aac",
+        "-b:a", "128k",
+        "-t", "6",
+        "-shortest",
+        "-movflags", "+faststart",
+        "output.mp4",
       ]);
 
-      const preferredTypes = [
-        "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
-        "video/mp4",
-        "video/webm;codecs=vp8,opus",
-        "video/webm",
-      ];
-      const mimeType =
-        preferredTypes.find((t) => MediaRecorder.isTypeSupported(t)) || "video/webm";
-      const isMp4 = mimeType.startsWith("video/mp4");
+      const data = await ffmpeg.readFile("output.mp4");
+      const bytes = data instanceof Uint8Array ? new Uint8Array(data) : new TextEncoder().encode(String(data));
+      const mp4Blob = new Blob([bytes], { type: "video/mp4" });
+      const url = URL.createObjectURL(mp4Blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `zapfig-audio-${Date.now()}.mp4`;
+      a.click();
+      URL.revokeObjectURL(url);
 
-      const recorder = new MediaRecorder(combined, {
-        mimeType,
-        videoBitsPerSecond: 800_000,
-      });
-      const chunks: BlobPart[] = [];
-      recorder.ondataavailable = (ev) => {
-        if (ev.data.size > 0) chunks.push(ev.data);
-      };
-      recorder.onstop = () => {
-        if (frameTimer) window.clearInterval(frameTimer);
-        const videoBlob = new Blob(chunks, { type: mimeType });
-        const url = URL.createObjectURL(videoBlob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `zapfig-audio-${Date.now()}.${isMp4 ? "mp4" : "webm"}`;
-        a.click();
-        URL.revokeObjectURL(url);
-        audioCtx.close();
-        setIsExportingVideo(false);
-        setCreatedCount((c) => c + 1);
-        setStatusMsg(
-          isMp4
-            ? "Vídeo .mp4 baixado! Se o WhatsApp recusar MP4 do navegador, baixe em .png e adicione o som direto no WhatsApp."
-            : "Vídeo .webm baixado! Para WhatsApp direto sem conversor, use .png ou .webp."
-        );
-        setShowSupportModal(true);
-      };
-
-      recorder.start(200);
-      await audioEl.play();
-      const rawDuration = Number.isFinite(audioEl.duration) ? audioEl.duration * 1000 : 3500;
-      const maxMs = Math.max(1500, Math.min(rawDuration, 6000));
-      window.setTimeout(() => {
-        audioEl.pause();
-        if (recorder.state !== "inactive") recorder.stop();
-      }, maxMs);
-    } catch {
-      if (frameTimer) window.clearInterval(frameTimer);
       setIsExportingVideo(false);
-      setStatusMsg("Seu navegador bloqueou a captura de áudio. Baixe a imagem em .png e grave o som no WhatsApp.");
+      setCreatedCount((c) => c + 1);
+      setStatusMsg("MP4 padrão WhatsApp (H.264 + AAC) baixado com sucesso!");
+      setShowSupportModal(true);
+    } catch {
+      setIsExportingVideo(false);
+      setStatusMsg("Erro ao gerar MP4. Verifique sua internet (para baixar o FFmpeg na 1ª vez) ou baixe em .png.");
     }
   };
 
