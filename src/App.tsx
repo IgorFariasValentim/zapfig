@@ -234,7 +234,7 @@ export default function App() {
     }
   };
 
-  const downloadWebpSticker = () => {
+  const downloadStickerImage = (format: "webp" | "png") => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     canvas.toBlob(
@@ -243,13 +243,13 @@ export default function App() {
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = `zapfig-${Date.now()}.webp`;
+        a.download = `zapfig-${Date.now()}.${format}`;
         a.click();
         URL.revokeObjectURL(url);
         setCreatedCount((c) => c + 1);
         setShowSupportModal(true);
       },
-      "image/webp",
+      format === "webp" ? "image/webp" : "image/png",
       0.92
     );
   };
@@ -260,6 +260,7 @@ export default function App() {
     setIsExportingVideo(true);
     setStatusMsg("Gerando vídeo com áudio no seu navegador...");
 
+    let frameTimer: number | undefined;
     try {
       const audioEl = new Audio(audioUrl);
       await audioEl.play();
@@ -271,6 +272,11 @@ export default function App() {
       const dest = audioCtx.createMediaStreamDestination();
       source.connect(dest);
       source.connect(audioCtx.destination);
+
+      // Redraw continuously at 15fps so captureStream emits real video frames (not 1-frame empty MP4)
+      frameTimer = window.setInterval(() => {
+        drawSticker();
+      }, 66);
 
       const canvasStream = canvas.captureStream(15);
       const combined = new MediaStream([
@@ -288,12 +294,16 @@ export default function App() {
         preferredTypes.find((t) => MediaRecorder.isTypeSupported(t)) || "video/webm";
       const isMp4 = mimeType.startsWith("video/mp4");
 
-      const recorder = new MediaRecorder(combined, { mimeType });
+      const recorder = new MediaRecorder(combined, {
+        mimeType,
+        videoBitsPerSecond: 800_000,
+      });
       const chunks: BlobPart[] = [];
       recorder.ondataavailable = (ev) => {
         if (ev.data.size > 0) chunks.push(ev.data);
       };
       recorder.onstop = () => {
+        if (frameTimer) window.clearInterval(frameTimer);
         const videoBlob = new Blob(chunks, { type: mimeType });
         const url = URL.createObjectURL(videoBlob);
         const a = document.createElement("a");
@@ -306,22 +316,24 @@ export default function App() {
         setCreatedCount((c) => c + 1);
         setStatusMsg(
           isMp4
-            ? "Vídeo .mp4 com áudio baixado! Agora importe no + de Figurinhas do WhatsApp."
-            : "Vídeo .webm baixado! (No Chrome/Safari gera .mp4 direto para galeria)."
+            ? "Vídeo .mp4 baixado! Se o WhatsApp recusar MP4 do navegador, baixe em .png e adicione o som direto no WhatsApp."
+            : "Vídeo .webm baixado! Para WhatsApp direto sem conversor, use .png ou .webp."
         );
         setShowSupportModal(true);
       };
 
-      recorder.start();
+      recorder.start(200);
       await audioEl.play();
-      const maxMs = Math.min((audioEl.duration || 5) * 1000, 10000);
+      const rawDuration = Number.isFinite(audioEl.duration) ? audioEl.duration * 1000 : 3500;
+      const maxMs = Math.max(1500, Math.min(rawDuration, 6000));
       window.setTimeout(() => {
         audioEl.pause();
         if (recorder.state !== "inactive") recorder.stop();
       }, maxMs);
     } catch {
+      if (frameTimer) window.clearInterval(frameTimer);
       setIsExportingVideo(false);
-      setStatusMsg("Seu navegador bloqueou a captura de áudio. Tente outro áudio ou baixe em WebP.");
+      setStatusMsg("Seu navegador bloqueou a captura de áudio. Baixe a imagem em .png e grave o som no WhatsApp.");
     }
   };
 
@@ -393,10 +405,24 @@ export default function App() {
             <canvas ref={canvasRef} width={512} height={512} />
           </div>
 
-          <button type="button" className="btn btn-zap" onClick={downloadWebpSticker}>
-            <Download size={17} />
-            Baixar Figurinha (.webp 512×512)
-          </button>
+          <div className="row-2" style={{ width: "100%" }}>
+            <button
+              type="button"
+              className="btn btn-zap"
+              onClick={() => downloadStickerImage("png")}
+            >
+              <Download size={16} />
+              Baixar (.png)
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => downloadStickerImage("webp")}
+            >
+              <Download size={16} />
+              Baixar (.webp)
+            </button>
+          </div>
 
           {audioBlob && (
             <button
