@@ -278,23 +278,37 @@ export default function App() {
         ...dest.stream.getAudioTracks(),
       ]);
 
-      const recorder = new MediaRecorder(combined);
+      const preferredTypes = [
+        "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
+        "video/mp4",
+        "video/webm;codecs=vp8,opus",
+        "video/webm",
+      ];
+      const mimeType =
+        preferredTypes.find((t) => MediaRecorder.isTypeSupported(t)) || "video/webm";
+      const isMp4 = mimeType.startsWith("video/mp4");
+
+      const recorder = new MediaRecorder(combined, { mimeType });
       const chunks: BlobPart[] = [];
       recorder.ondataavailable = (ev) => {
         if (ev.data.size > 0) chunks.push(ev.data);
       };
       recorder.onstop = () => {
-        const videoBlob = new Blob(chunks, { type: "video/webm" });
+        const videoBlob = new Blob(chunks, { type: mimeType });
         const url = URL.createObjectURL(videoBlob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = `zapfig-audio-${Date.now()}.webm`;
+        a.download = `zapfig-audio-${Date.now()}.${isMp4 ? "mp4" : "webm"}`;
         a.click();
         URL.revokeObjectURL(url);
         audioCtx.close();
         setIsExportingVideo(false);
         setCreatedCount((c) => c + 1);
-        setStatusMsg("Vídeo com áudio baixado!");
+        setStatusMsg(
+          isMp4
+            ? "Vídeo .mp4 com áudio baixado! Agora importe no + de Figurinhas do WhatsApp."
+            : "Vídeo .webm baixado! (No Chrome/Safari gera .mp4 direto para galeria)."
+        );
         setShowSupportModal(true);
       };
 
@@ -402,6 +416,26 @@ export default function App() {
               {statusMsg}
             </p>
           )}
+
+          <div
+            style={{
+              width: "100%",
+              background: "var(--surface-2)",
+              border: "1px solid var(--border)",
+              borderRadius: 12,
+              padding: "10px 12px",
+              fontSize: 12,
+              color: "var(--muted)",
+              textAlign: "left",
+            }}
+          >
+            <strong style={{ color: "var(--text)", display: "block", marginBottom: 4 }}>
+              Como colocar no WhatsApp:
+            </strong>
+            <div>1. Baixe a figurinha (.webp) ou vídeo com áudio (.mp4).</div>
+            <div>2. No WhatsApp, abra <strong>Figurinhas → + (Criar)</strong>.</div>
+            <div>3. Escolha o arquivo da galeria e envie!</div>
+          </div>
         </section>
 
         {/* Controls */}
