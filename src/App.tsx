@@ -1,0 +1,488 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  Coffee,
+  Download,
+  Heart,
+  ImagePlus,
+  Mic,
+  Music,
+  Square,
+  Sticker,
+  Video,
+  X,
+} from "lucide-react";
+import { ZAPFIG_CONFIG } from "./config";
+
+type ShapeMode = "rounded" | "circle" | "square";
+
+export default function App() {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const loadedImageRef = useRef<HTMLImageElement | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<BlobPart[]>([]);
+
+  const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [topText, setTopText] = useState("QUANDO O PIX");
+  const [bottomText, setBottomText] = useState("PINGA NA CONTA");
+  const [shape, setShape] = useState<ShapeMode>("rounded");
+  const [whiteBorder, setWhiteBorder] = useState(true);
+
+  const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
+  const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  const [isRecording, setIsRecording] = useState(false);
+  const [isExportingVideo, setIsExportingVideo] = useState(false);
+
+  const [createdCount, setCreatedCount] = useState(0);
+  const [showSupportModal, setShowSupportModal] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  const drawSticker = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const size = 512;
+    ctx.clearRect(0, 0, size, size);
+
+    ctx.save();
+    if (shape === "circle") {
+      ctx.beginPath();
+      ctx.arc(size / 2, size / 2, size / 2 - 8, 0, Math.PI * 2);
+      ctx.clip();
+    } else if (shape === "rounded") {
+      const r = 56;
+      const pad = 8;
+      ctx.beginPath();
+      ctx.roundRect(pad, pad, size - pad * 2, size - pad * 2, r);
+      ctx.clip();
+    }
+
+    const img = loadedImageRef.current;
+    if (img) {
+      const scale = Math.max(size / img.width, size / img.height);
+      const w = img.width * scale;
+      const h = img.height * scale;
+      ctx.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
+    } else {
+      const grad = ctx.createLinearGradient(0, 0, size, size);
+      grad.addColorStop(0, "#128c7e");
+      grad.addColorStop(1, "#075e54");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, size, size);
+    }
+
+    const drawMemeText = (text: string, y: number, baseline: CanvasTextBaseline) => {
+      const clean = text.trim().toUpperCase();
+      if (!clean) return;
+      ctx.font = "900 50px Impact, Arial Black, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = baseline;
+      ctx.lineJoin = "round";
+      ctx.lineWidth = 10;
+      ctx.strokeStyle = "#000000";
+      ctx.strokeText(clean, size / 2, y, size - 48);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(clean, size / 2, y, size - 48);
+    };
+
+    drawMemeText(topText, 34, "top");
+    drawMemeText(bottomText, size - 34, "bottom");
+    ctx.restore();
+
+    if (whiteBorder) {
+      ctx.save();
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 14;
+      if (shape === "circle") {
+        ctx.beginPath();
+        ctx.arc(size / 2, size / 2, size / 2 - 10, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (shape === "rounded") {
+        ctx.beginPath();
+        ctx.roundRect(10, 10, size - 20, size - 20, 54);
+        ctx.stroke();
+      } else {
+        ctx.strokeRect(7, 7, size - 14, size - 14);
+      }
+      ctx.restore();
+    }
+  };
+
+  useEffect(() => {
+    if (!imageUrl) {
+      loadedImageRef.current = null;
+      drawSticker();
+      return;
+    }
+    const img = new Image();
+    img.onload = () => {
+      loadedImageRef.current = img;
+      drawSticker();
+    };
+    img.src = imageUrl;
+  }, [imageUrl]);
+
+  useEffect(() => {
+    drawSticker();
+  }, [topText, bottomText, shape, whiteBorder]);
+
+  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    setImageUrl(url);
+  };
+
+  const handleAudioUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setAudioBlob(file);
+    setAudioUrl(URL.createObjectURL(file));
+    setStatusMsg(`Áudio carregado: ${file.name}`);
+  };
+
+  const toggleRecordAudio = async () => {
+    if (isRecording) {
+      mediaRecorderRef.current?.stop();
+      setIsRecording(false);
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      chunksRef.current = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) chunksRef.current.push(ev.data);
+      };
+      recorder.onstop = () => {
+        const blob = new Blob(chunksRef.current, { type: "audio/webm" });
+        setAudioBlob(blob);
+        setAudioUrl(URL.createObjectURL(blob));
+        stream.getTracks().forEach((t) => t.stop());
+        setStatusMsg("Áudio gravado! Pronto para exportar vídeo com som.");
+      };
+      recorder.start();
+      mediaRecorderRef.current = recorder;
+      setIsRecording(true);
+      setStatusMsg("Gravando áudio (máx. 10s recomendado)...");
+    } catch {
+      setStatusMsg("Permita acesso ao microfone ou envie um arquivo MP3/OGG.");
+    }
+  };
+
+  const downloadWebpSticker = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) return;
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `zapfig-${Date.now()}.webp`;
+        a.click();
+        URL.revokeObjectURL(url);
+        setCreatedCount((c) => c + 1);
+        setShowSupportModal(true);
+      },
+      "image/webp",
+      0.92
+    );
+  };
+
+  const exportAudioStickerVideo = async () => {
+    const canvas = canvasRef.current;
+    if (!canvas || !audioUrl) return;
+    setIsExportingVideo(true);
+    setStatusMsg("Gerando vídeo com áudio no seu navegador...");
+
+    try {
+      const audioEl = new Audio(audioUrl);
+      await audioEl.play();
+      audioEl.pause();
+      audioEl.currentTime = 0;
+
+      const audioCtx = new AudioContext();
+      const source = audioCtx.createMediaElementSource(audioEl);
+      const dest = audioCtx.createMediaStreamDestination();
+      source.connect(dest);
+      source.connect(audioCtx.destination);
+
+      const canvasStream = canvas.captureStream(15);
+      const combined = new MediaStream([
+        ...canvasStream.getVideoTracks(),
+        ...dest.stream.getAudioTracks(),
+      ]);
+
+      const recorder = new MediaRecorder(combined);
+      const chunks: BlobPart[] = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) chunks.push(ev.data);
+      };
+      recorder.onstop = () => {
+        const videoBlob = new Blob(chunks, { type: "video/webm" });
+        const url = URL.createObjectURL(videoBlob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `zapfig-audio-${Date.now()}.webm`;
+        a.click();
+        URL.revokeObjectURL(url);
+        audioCtx.close();
+        setIsExportingVideo(false);
+        setCreatedCount((c) => c + 1);
+        setStatusMsg("Vídeo com áudio baixado!");
+        setShowSupportModal(true);
+      };
+
+      recorder.start();
+      await audioEl.play();
+      const maxMs = Math.min((audioEl.duration || 5) * 1000, 10000);
+      window.setTimeout(() => {
+        audioEl.pause();
+        if (recorder.state !== "inactive") recorder.stop();
+      }, maxMs);
+    } catch {
+      setIsExportingVideo(false);
+      setStatusMsg("Seu navegador bloqueou a captura de áudio. Tente outro áudio ou baixe em WebP.");
+    }
+  };
+
+  return (
+    <div className="wrap">
+      <header className="topbar">
+        <div className="brand">
+          <div className="brand-icon">
+            <Sticker size={20} />
+          </div>
+          <div>
+            <div className="brand-name">{ZAPFIG_CONFIG.brandName}</div>
+            <div style={{ fontSize: 12, color: "var(--muted)" }}>
+              Figurinhas 512×512 &amp; Áudio para WhatsApp
+            </div>
+          </div>
+        </div>
+
+        <a
+          href={ZAPFIG_CONFIG.livePixUrl}
+          target="_blank"
+          rel="noreferrer"
+          className="support-pill"
+        >
+          <Coffee size={15} />
+          Gostou? Apoie o criador
+        </a>
+      </header>
+
+      <section className="hero">
+        <h1>Crie figurinhas e memes com áudio em segundos.</h1>
+        <p>
+          100% grátis e direto no navegador — suas fotos e áudios não saem do seu celular.
+          {createdCount > 0 && ` • ${createdCount} figurinha(s) criada(s) hoje`}
+        </p>
+      </section>
+
+      <main className="studio-grid">
+        {/* Preview */}
+        <section className="panel preview-stage">
+          <div className="checkerboard">
+            <canvas ref={canvasRef} width={512} height={512} />
+          </div>
+
+          <button type="button" className="btn btn-zap" onClick={downloadWebpSticker}>
+            <Download size={17} />
+            Baixar Figurinha (.webp 512×512)
+          </button>
+
+          {audioBlob && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ width: "100%" }}
+              disabled={isExportingVideo}
+              onClick={exportAudioStickerVideo}
+            >
+              <Video size={17} />
+              {isExportingVideo ? "Renderizando vídeo..." : "Baixar Vídeo com Áudio (até 10s)"}
+            </button>
+          )}
+
+          {statusMsg && (
+            <p style={{ fontSize: 12, color: "var(--zap-bright)", textAlign: "center" }}>
+              {statusMsg}
+            </p>
+          )}
+        </section>
+
+        {/* Controls */}
+        <section className="panel">
+          <div className="field">
+            <label>1. Escolha uma foto ou meme</label>
+            <label
+              className="btn btn-secondary"
+              style={{ width: "100%", cursor: "pointer", justifyContent: "center" }}
+            >
+              <ImagePlus size={17} />
+              {imageUrl ? "Trocar imagem" : "Enviar foto da galeria"}
+              <input
+                type="file"
+                accept="image/*"
+                onChange={handleImageUpload}
+                style={{ display: "none" }}
+              />
+            </label>
+          </div>
+
+          <div className="row-2">
+            <div className="field">
+              <label>Texto em cima</label>
+              <input
+                className="input"
+                value={topText}
+                onChange={(e) => setTopText(e.target.value)}
+                placeholder="Ex: BOM DIA"
+              />
+            </div>
+
+            <div className="field">
+              <label>Texto embaixo</label>
+              <input
+                className="input"
+                value={bottomText}
+                onChange={(e) => setBottomText(e.target.value)}
+                placeholder="Ex: GRUPO"
+              />
+            </div>
+          </div>
+
+          <div className="field">
+            <label>2. Formato e borda de figurinha</label>
+            <div className="pill-group">
+              <button
+                type="button"
+                className={`pill ${shape === "rounded" ? "active" : ""}`}
+                onClick={() => setShape("rounded")}
+              >
+                Arredondado
+              </button>
+              <button
+                type="button"
+                className={`pill ${shape === "circle" ? "active" : ""}`}
+                onClick={() => setShape("circle")}
+              >
+                Redondo
+              </button>
+              <button
+                type="button"
+                className={`pill ${shape === "square" ? "active" : ""}`}
+                onClick={() => setShape("square")}
+              >
+                Quadrado
+              </button>
+              <button
+                type="button"
+                className={`pill ${whiteBorder ? "active" : ""}`}
+                onClick={() => setWhiteBorder((v) => !v)}
+              >
+                Borda branca
+              </button>
+            </div>
+          </div>
+
+          <div className="field" style={{ paddingTop: 12, borderTop: "1px solid var(--border)" }}>
+            <label>3. (Opcional) Áudio para Figurinha com Som</label>
+            <div className="row-2">
+              <button
+                type="button"
+                className={`btn ${isRecording ? "btn-danger" : "btn-secondary"}`}
+                onClick={toggleRecordAudio}
+              >
+                {isRecording ? <Square size={15} /> : <Mic size={15} />}
+                {isRecording ? "Parar gravação" : "Gravar voz"}
+              </button>
+
+              <label
+                className="btn btn-secondary"
+                style={{ cursor: "pointer", justifyContent: "center" }}
+              >
+                <Music size={15} />
+                Enviar MP3/Áudio
+                <input
+                  type="file"
+                  accept="audio/*"
+                  onChange={handleAudioUpload}
+                  style={{ display: "none" }}
+                />
+              </label>
+            </div>
+            {audioUrl && (
+              <audio controls src={audioUrl} style={{ width: "100%", marginTop: 10 }} />
+            )}
+          </div>
+        </section>
+      </main>
+
+      {showSupportModal && (
+        <div className="modal-backdrop" onClick={() => setShowSupportModal(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: "flex", justifyContent: "flex-end" }}>
+              <button
+                type="button"
+                onClick={() => setShowSupportModal(false)}
+                aria-label="Fechar"
+                style={{ color: "var(--muted)" }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div
+              style={{
+                width: 48,
+                height: 48,
+                borderRadius: 999,
+                background: "var(--zap-soft)",
+                color: "var(--zap-bright)",
+                display: "grid",
+                placeItems: "center",
+                margin: "0 auto 12px",
+              }}
+            >
+              <Heart size={22} />
+            </div>
+
+            <h2 style={{ fontSize: 20, fontWeight: 800, marginBottom: 6 }}>
+              Figurinha baixada!
+            </h2>
+            <p style={{ fontSize: 13.5, color: "var(--muted)" }}>
+              O {ZAPFIG_CONFIG.brandName} é 100% gratuito e sem anúncios chatos. Se te ajudou no grupo, considere apoiar o criador com um Pix simbólico:
+            </p>
+
+            <div className="tip-grid">
+              {ZAPFIG_CONFIG.suggestedAmounts.map((amount) => (
+                <a
+                  key={amount}
+                  href={ZAPFIG_CONFIG.livePixUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="tip-btn"
+                >
+                  R$ {amount}
+                </a>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ width: "100%" }}
+              onClick={() => setShowSupportModal(false)}
+            >
+              Continuar criando grátis
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
