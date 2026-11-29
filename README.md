@@ -1,13 +1,17 @@
-# ZapFig — Criador de Figurinhas & Figurinha com Áudio (100% Web)
+# ZapFig — Criador de Figurinhas & Memes com Áudio para WhatsApp
 
-Micro-ferramenta gratuita que roda **100% no navegador do usuário** (custo zero de servidor) para criar:
-- **Figurinhas 512×512 em `.webp`** com texto de meme, borda branca de sticker e recorte (quadrado, arredondado ou círculo).
-- **Vídeos curtos com áudio (até 10s)** combinando imagem + gravação de voz ou MP3 para importar direto na função **Criar figurinha com áudio** do WhatsApp.
-- **Monetização "Grátis + Apoie o Criador":** Card pós-download com sugestão de apoio via **LivePix / Pix** configurado em `src/config.ts`.
+Micro-ferramenta gratuita que roda **100% no navegador do usuário** (custo zero de servidor) para criar figurinhas e memes prontos para o WhatsApp.
+
+## Funcionalidades
+
+- **Exportação PNG & WebP (512×512):** Texto superior/inferior estilo meme, formatos *Arredondado*, *Redondo* e *Quadrado*, com opção de borda branca.
+- **Templates Rápidos (1 clique):** 6 moldes brasileiros prontos (*Pix Caiu*, *Bom Dia Grupo*, *Sextou*, *Não Tankei*, *Cadê o Pix?* e *Deu Ruim*).
+- **Vídeo MP4 com Áudio (H.264 + AAC via `ffmpeg.wasm`):** Gravação de voz no navegador ou upload de MP3/OGG/WAV convertido localmente para `.mp4` padrão WhatsApp (`+faststart`, até 6s).
+- **Apoie o Criador (LivePix):** Botão fixo no topo e modal pós-download configurável em `src/config.ts`.
 
 ## Como configurar seu Pix / LivePix
 
-Edite `src/config.ts` e troque `livePixUrl` pelo seu link do LivePix (ou página de apoio).
+Edite `src/config.ts` e altere `livePixUrl` para o seu link do LivePix.
 
 ## Como rodar
 
@@ -21,3 +25,7 @@ Build de produção:
 ```bash
 npm run build
 ```
+
+## Licença
+
+MIT — veja [LICENSE](./LICENSE).
