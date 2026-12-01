@@ -15,68 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { ZAPFIG_CONFIG } from "./config";
-
-type ShapeMode = "rounded" | "circle" | "square";
-
-interface StickerTemplate {
-  id: string;
-  label: string;
-  topText: string;
-  bottomText: string;
-  shape: ShapeMode;
-  colors: [string, string];
-}
-
-const STICKER_TEMPLATES: StickerTemplate[] = [
-  {
-    id: "pix",
-    label: "Pix Caiu",
-    topText: "QUANDO O PIX",
-    bottomText: "PINGA NA CONTA",
-    shape: "rounded",
-    colors: ["#128c7e", "#075e54"],
-  },
-  {
-    id: "bomdia",
-    label: "Bom Dia Grupo",
-    topText: "BOM DIA",
-    bottomText: "SÓ PROS DE VERDADE",
-    shape: "circle",
-    colors: ["#f59e0b", "#b45309"],
-  },
-  {
-    id: "sextou",
-    label: "Sextou",
-    topText: "SEXTOU",
-    bottomText: "NINGUÉM ME SEGURA",
-    shape: "rounded",
-    colors: ["#7c3aed", "#4c1d95"],
-  },
-  {
-    id: "normal",
-    label: "Não Tankei",
-    topText: "EU TENTANDO",
-    bottomText: "SER NORMAL HOJE",
-    shape: "rounded",
-    colors: ["#e11d48", "#881337"],
-  },
-  {
-    id: "cade",
-    label: "Cadê o Pix?",
-    topText: "CADÊ O PIX",
-    bottomText: "QUE TU PROMETEU?",
-    shape: "square",
-    colors: ["#0284c7", "#0c4a6e"],
-  },
-  {
-    id: "lascou",
-    label: "Deu Ruim",
-    topText: "OLHA A CARA",
-    bottomText: "DE QUEM SE LASCOU",
-    shape: "rounded",
-    colors: ["#dc2626", "#7f1d1d"],
-  },
-];
+import { STICKER_TEMPLATES, type ShapeMode } from "./templates";
 
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -98,9 +37,17 @@ export default function App() {
   const [isRecording, setIsRecording] = useState(false);
   const [isExportingVideo, setIsExportingVideo] = useState(false);
 
-  const [createdCount, setCreatedCount] = useState(0);
+  const [createdCount, setCreatedCount] = useState<number>(() => {
+    try {
+      const saved = localStorage.getItem("zapfig_created_count_v1");
+      return saved ? Math.max(0, Number.parseInt(saved, 10) || 0) : 0;
+    } catch {
+      return 0;
+    }
+  });
   const [showSupportModal, setShowSupportModal] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [isDraggingImage, setIsDraggingImage] = useState(false);
 
   const drawSticker = () => {
     const canvas = canvasRef.current;
@@ -193,11 +140,49 @@ export default function App() {
     drawSticker();
   }, [topText, bottomText, shape, whiteBorder, bgColors]);
 
+  const applyImageFile = (file: File) => {
+    if (!file.type.startsWith("image/")) {
+      setStatusMsg("Selecione um arquivo de imagem válido.");
+      return;
+    }
+    setImageUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return URL.createObjectURL(file);
+    });
+    setStatusMsg(`Imagem carregada: ${file.name || "colada da área de transferência"}`);
+  };
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("zapfig_created_count_v1", String(createdCount));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [createdCount]);
+
+  useEffect(() => {
+    const handlePaste = (e: ClipboardEvent) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith("image/")) {
+          const file = item.getAsFile();
+          if (file) {
+            e.preventDefault();
+            applyImageFile(file);
+            break;
+          }
+        }
+      }
+    };
+    window.addEventListener("paste", handlePaste);
+    return () => window.removeEventListener("paste", handlePaste);
+  }, []);
+
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const url = URL.createObjectURL(file);
-    setImageUrl(url);
+    applyImageFile(file);
   };
 
   const handleAudioUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -396,7 +381,26 @@ export default function App() {
       <main className="studio-grid">
         {/* Preview */}
         <section className="panel preview-stage">
-          <div className="checkerboard">
+          <div
+            className="checkerboard"
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDraggingImage(true);
+            }}
+            onDragLeave={() => setIsDraggingImage(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setIsDraggingImage(false);
+              const file = e.dataTransfer.files?.[0];
+              if (file) applyImageFile(file);
+            }}
+            style={
+              isDraggingImage
+                ? { outline: "2px dashed var(--zap-bright)", outlineOffset: 4 }
+                : undefined
+            }
+            title="Arraste uma imagem ou pressione Ctrl+V para colar"
+          >
             <canvas ref={canvasRef} width={512} height={512} />
           </div>
 
@@ -462,20 +466,36 @@ export default function App() {
         {/* Controls */}
         <section className="panel">
           <div className="field">
-            <label>1. Escolha uma foto ou meme</label>
-            <label
-              className="btn btn-secondary"
-              style={{ width: "100%", cursor: "pointer", justifyContent: "center" }}
-            >
-              <ImagePlus size={17} />
-              {imageUrl ? "Trocar imagem" : "Enviar foto da galeria"}
-              <input
-                type="file"
-                accept="image/*"
-                onChange={handleImageUpload}
-                style={{ display: "none" }}
-              />
-            </label>
+            <label>1. Escolha, arraste ou cole (Ctrl+V) uma foto</label>
+            <div style={{ display: "flex", gap: 8 }}>
+              <label
+                className="btn btn-secondary"
+                style={{ flex: 1, cursor: "pointer", justifyContent: "center" }}
+              >
+                <ImagePlus size={17} />
+                {imageUrl ? "Trocar imagem" : "Enviar foto da galeria"}
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleImageUpload}
+                  style={{ display: "none" }}
+                />
+              </label>
+              {imageUrl && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    URL.revokeObjectURL(imageUrl);
+                    setImageUrl(null);
+                    setStatusMsg("Imagem removida (usando fundo gradiente).");
+                  }}
+                  title="Remover imagem e usar gradiente"
+                >
+                  <X size={16} />
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="row-2">
